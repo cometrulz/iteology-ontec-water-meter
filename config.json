@@ -1,0 +1,43 @@
+{
+  "name": "Iteology Ontec Water Meter",
+  "version": "0.1.0",
+  "slug": "iteology_ontec_water_meter",
+  "description": "Poll Ontec EnergyInsight and publish Home Assistant sensor states",
+  "startup": "services",
+  "boot": "auto",
+  "init": false,
+  "arch": ["amd64", "aarch64", "armv7", "armhf", "i386"],
+  "host_network": false,
+  "homeassistant_api": true,
+  "ingress": true,
+  "ingress_port": 8099,
+  "panel_icon": "mdi:water",
+  "panel_title": "Ontec Water",
+  "webui": "http://[HOST]:[PORT:8099]",
+  "ports": {
+    "8099/tcp": 8099
+  },
+  "ports_description": {
+    "8099/tcp": "Ontec Water UI / Health"
+  },
+  "map": ["config:rw"],
+  "options": {
+    "base_url": "https://home.ontec.co.za/EnergyInsight",
+    "username": "",
+    "password": "",
+    "meter": "77584664",
+    "interval_seconds": 120,
+    "timeout_seconds": 30,
+    "verify_ssl": true
+  },
+  "schema": {
+    "base_url": "str",
+    "username": "str",
+    "password": "str",
+    "meter": "str",
+    "interval_seconds": "int(30,3600)",
+    "timeout_seconds": "int(5,120)",
+    "verify_ssl": "bool"
+  },
+  "url": "https://github.com/cometrulz/iteology-ontec-water-meter"
+}
