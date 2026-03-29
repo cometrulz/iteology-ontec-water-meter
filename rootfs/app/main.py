@@ -1,11 +1,13 @@
 import os
 import time
+import json
+import hashlib
 import threading
 from datetime import datetime, timedelta
 
 import requests
 from bs4 import BeautifulSoup
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify
 
 app = Flask(__name__)
 
@@ -16,16 +18,136 @@ METER = str(os.getenv("ONTEC_METER", "77584664"))
 INTERVAL = int(os.getenv("ONTEC_INTERVAL_SECONDS", "120"))
 TIMEOUT = int(os.getenv("ONTEC_TIMEOUT_SECONDS", "30"))
 VERIFY_SSL = os.getenv("ONTEC_VERIFY_SSL", "true").lower() == "true"
-SUPERVISOR_TOKEN = os.getenv("SUPERVISOR_TOKEN", "")
 
+LICENSE_SERVER_URL = os.getenv("ONTEC_LICENSE_SERVER_URL", "https://walicense.webeology.app").rstrip("/")
+LICENSE_EMAIL = os.getenv("ONTEC_LICENSE_EMAIL", "")
+LICENSE_KEY = os.getenv("ONTEC_LICENSE_KEY", "")
+
+SUPERVISOR_TOKEN = os.getenv("SUPERVISOR_TOKEN", "")
 CORE_API = "http://supervisor/core/api"
+
+AUTH_DIR = "/config/baileys_auth"
+SHARED_LICENSE_FILE = f"{AUTH_DIR}/license.json"
 
 state = {
     "ok": False,
     "last_error": None,
     "last_poll": None,
     "last_payload": None,
+    "license": {
+        "mode": "locked",
+        "licensed": False,
+        "trialActive": False,
+        "reason": "not_checked",
+        "expiresAt": None,
+        "lastCheckedAt": None,
+    },
 }
+
+
+def ensure_auth_dir():
+    try:
+        os.makedirs(AUTH_DIR, exist_ok=True)
+    except Exception:
+        pass
+
+
+def load_shared_license_file():
+    key = LICENSE_KEY
+    email = LICENSE_EMAIL
+    try:
+        if os.path.exists(SHARED_LICENSE_FILE):
+            with open(SHARED_LICENSE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            key = key or str(data.get("license_key") or "").strip()
+            email = email or str(data.get("email") or "").strip()
+    except Exception:
+        pass
+    return key, email
+
+
+def save_shared_license_file(key, email):
+    ensure_auth_dir()
+    try:
+        with open(SHARED_LICENSE_FILE, "w", encoding="utf-8") as f:
+            json.dump({
+                "license_key": key or "",
+                "email": email or "",
+                "updated_at": datetime.utcnow().isoformat() + "Z",
+            }, f, indent=2)
+    except Exception:
+        pass
+
+
+def instance_fingerprint():
+    raw = f"{METER}|{BASE_URL}|iteology-ontec-water-meter"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def license_api_post(route, payload):
+    url = f"{LICENSE_SERVER_URL}{route}"
+    r = requests.post(url, json=payload, timeout=20)
+    r.raise_for_status()
+    return r.json()
+
+
+def refresh_license_state():
+    key, email = load_shared_license_file()
+    state["license"]["lastCheckedAt"] = datetime.utcnow().isoformat() + "Z"
+    state["license"]["licensed"] = False
+    state["license"]["trialActive"] = False
+    state["license"]["expiresAt"] = None
+    state["license"]["mode"] = "locked"
+    state["license"]["reason"] = "license_required"
+
+    if not LICENSE_SERVER_URL:
+        state["license"]["reason"] = "license_server_not_configured"
+        return False
+
+    fp = instance_fingerprint()
+
+    if key:
+        try:
+            out = license_api_post("/api/license/validate", {
+                "license_key": key,
+                "instance_fingerprint": fp,
+            })
+            if out.get("licensed"):
+                state["license"]["licensed"] = True
+                state["license"]["mode"] = "licensed"
+                state["license"]["expiresAt"] = out.get("expires_at")
+                state["license"]["reason"] = None
+                save_shared_license_file(key, email)
+                return True
+            if out.get("trial_active"):
+                state["license"]["trialActive"] = True
+                state["license"]["mode"] = "trial"
+                state["license"]["expiresAt"] = out.get("trial_ends_at")
+                state["license"]["reason"] = None
+                save_shared_license_file(key, email)
+                return True
+            state["license"]["reason"] = out.get("error") or "license_invalid"
+        except Exception as e:
+            state["license"]["reason"] = f"license_validate_error: {e}"
+
+    # no valid key yet -> try trial linked to same account email if provided
+    if email:
+        try:
+            out = license_api_post("/api/trial/start", {
+                "instance_fingerprint": fp,
+                "email": email,
+            })
+            if out.get("trial_active"):
+                state["license"]["trialActive"] = True
+                state["license"]["mode"] = "trial"
+                state["license"]["expiresAt"] = out.get("trial_ends_at")
+                state["license"]["reason"] = None
+                save_shared_license_file(key, email)
+                return True
+        except Exception as e:
+            state["license"]["reason"] = f"trial_error: {e}"
+
+    return False
 
 
 def ha_set_state(entity_id, value, attrs=None):
@@ -120,6 +242,8 @@ def poll_once():
         raise RuntimeError("Missing username/password in add-on options")
     if not SUPERVISOR_TOKEN:
         raise RuntimeError("Missing SUPERVISOR_TOKEN")
+    if not refresh_license_state():
+        raise RuntimeError(f"License required: {state['license'].get('reason')}")
 
     now = datetime.now()
     s, csrf = login_session()
@@ -167,32 +291,26 @@ def health():
         "base_url": BASE_URL,
         "meter": METER,
         "interval_seconds": INTERVAL,
+        "license": state["license"],
     })
 
 
 @app.get("/")
 def home():
+    l = state.get("license", {})
+    lic = "Licensed" if l.get("licensed") else ("Trial" if l.get("trialActive") else f"Locked ({l.get('reason')})")
     return f"""
     <html><body style='font-family:Arial,sans-serif;padding:20px'>
       <h2>Iteology Ontec Water Meter</h2>
       <p><b>Base URL:</b> {BASE_URL}</p>
       <p><b>Meter:</b> {METER}</p>
       <p><b>Interval:</b> {INTERVAL}s</p>
+      <p><b>License:</b> {lic}</p>
       <p><b>Last poll:</b> {state.get('last_poll')}</p>
       <p><b>Status:</b> {'OK' if state.get('ok') else 'ERROR'}</p>
       <p><b>Last error:</b> {state.get('last_error') or '-'}</p>
-      <form method='POST' action='/poll-now'><button type='submit'>Poll now</button></form>
     </body></html>
     """
-
-
-@app.post("/poll-now")
-def poll_now():
-    try:
-        poll_once()
-        return ("ok", 200)
-    except Exception as e:
-        return (str(e), 500)
 
 
 if __name__ == "__main__":

@@ -37,7 +37,12 @@
     "meter": "str",
     "interval_seconds": "int(30,3600)",
     "timeout_seconds": "int(5,120)",
-    "verify_ssl": "bool"
+    "verify_ssl": "bool",
+    "license_server_url": "str",
+    "license_email": "str?",
+    "license_key": "str?"
   },
   "url": "https://github.com/cometrulz/iteology-ontec-water-meter"
+}
+ntec-water-meter"
 }
