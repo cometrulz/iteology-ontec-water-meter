@@ -117,6 +117,7 @@ LICENSE_KEY = str(_opt("license_key", "ONTEC_LICENSE_KEY", ""))
 AUTH_DIR = "/config/baileys_auth"
 SHARED_LICENSE_FILE = f"{AUTH_DIR}/license.json"
 ACCUMULATOR_FILE = f"{AUTH_DIR}/ontec_accumulator.json"
+WINDOW_HISTORY_FILE = f"{AUTH_DIR}/ontec_window_history.json"
 
 state = {
     "ok": False,
@@ -175,7 +176,13 @@ SENSOR_CATALOG = [
     {"entity_id": "sensor.ontec_energy_water_flow_rate_l_min", "type": "sensor", "description": "Current water flow rate in L/min (Energy Dashboard compatible)."},
     {"entity_id": "sensor.ontec_energy_water_price_m3", "type": "sensor", "description": "Current blended water price in selected currency per m³."},
     {"entity_id": "sensor.ontec_energy_water_total_cost", "type": "sensor", "description": "Monotonic total water cost in selected currency (Energy Dashboard total cost compatible)."},
+    {"entity_id": "sensor.ontec_water_last_1_min", "type": "sensor", "description": "Water consumed in the last 1 minute (L)."},
+    {"entity_id": "sensor.ontec_water_last_15_min", "type": "sensor", "description": "Water consumed in the last 15 minutes (L)."},
+    {"entity_id": "sensor.ontec_water_last_60_min", "type": "sensor", "description": "Water consumed in the last 60 minutes (L)."},
 
+    {"entity_id": "binary_sensor.ontec_water_used_last_1_min", "type": "binary_sensor", "description": "On when any water was used in the last 1 minute."},
+    {"entity_id": "binary_sensor.ontec_water_used_last_15_min", "type": "binary_sensor", "description": "On when any water was used in the last 15 minutes."},
+    {"entity_id": "binary_sensor.ontec_water_used_last_60_min", "type": "binary_sensor", "description": "On when any water was used in the last 60 minutes."},
     {"entity_id": "binary_sensor.ontec_leak_detected", "type": "binary_sensor", "description": "On when Ontec reports a leak condition."},
     {"entity_id": "binary_sensor.ontec_bridge_error", "type": "binary_sensor", "description": "On when add-on polling/publishing has an error."},
 ]
@@ -244,6 +251,30 @@ def save_accumulator(acc):
     try:
         with open(ACCUMULATOR_FILE, "w", encoding="utf-8") as f:
             json.dump(acc, f, indent=2)
+    except Exception:
+        pass
+
+
+def load_window_history():
+    ensure_auth_dir()
+    try:
+        if os.path.exists(WINDOW_HISTORY_FILE):
+            with open(WINDOW_HISTORY_FILE, "r", encoding="utf-8") as f:
+                rows = json.load(f)
+                out = []
+                for r in rows:
+                    out.append((float(r.get("ts", 0) or 0), float(r.get("m3", 0) or 0)))
+                return out
+    except Exception:
+        pass
+    return []
+
+
+def save_window_history(rows):
+    ensure_auth_dir()
+    try:
+        with open(WINDOW_HISTORY_FILE, "w", encoding="utf-8") as f:
+            json.dump([{"ts": t, "m3": m} for t, m in rows], f, indent=2)
     except Exception:
         pass
 
@@ -503,6 +534,37 @@ def publish(today, yday, d7, d30):
         "device_class": "monetary",
         "state_class": "total_increasing",
     })
+
+    # Windowed usage directly from add-on (no local HA templates required)
+    hist = load_window_history()
+    hist.append((now_ts, float(lifetime_m3)))
+    cutoff = now_ts - (65 * 60)
+    hist = [(t, m) for (t, m) in hist if t >= cutoff]
+
+    def delta_l(window_minutes):
+        if not hist:
+            return 0.0
+        now_m3 = hist[-1][1]
+        thresh = now_ts - (window_minutes * 60)
+        prev = None
+        for t, m in hist:
+            if t <= thresh:
+                prev = m
+        if prev is None:
+            prev = hist[0][1]
+        return max(0.0, (now_m3 - prev) * 1000.0)
+
+    w1 = round(delta_l(1), 3)
+    w15 = round(delta_l(15), 3)
+    w60 = round(delta_l(60), 3)
+    save_window_history(hist)
+
+    put("sensor.ontec_water_last_1_min", w1, "Ontec Water Last 1 Min", "L", {"state_class": "measurement"})
+    put("sensor.ontec_water_last_15_min", w15, "Ontec Water Last 15 Min", "L", {"state_class": "measurement"})
+    put("sensor.ontec_water_last_60_min", w60, "Ontec Water Last 60 Min", "L", {"state_class": "measurement"})
+    ha_set_state("binary_sensor.ontec_water_used_last_1_min", "on" if w1 > 0 else "off", {"friendly_name": "Ontec Water Used Last 1 Min"})
+    ha_set_state("binary_sensor.ontec_water_used_last_15_min", "on" if w15 > 0 else "off", {"friendly_name": "Ontec Water Used Last 15 Min"})
+    ha_set_state("binary_sensor.ontec_water_used_last_60_min", "on" if w60 > 0 else "off", {"friendly_name": "Ontec Water Used Last 60 Min"})
 
     # Publish effective tariff inputs to dashboard-visible sensors
     put("sensor.ontec_water_step1_rate", WATER_STEP1_RATE, "Ontec Water Step 1 Rate", ccy_per_kl)

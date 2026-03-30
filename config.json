@@ -1,6 +1,6 @@
 {
   "name": "Iteology Ontec Water Meter",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "slug": "iteology_ontec_water_meter",
   "description": "Poll Ontec EnergyInsight and publish Home Assistant sensor states + Ontec water cost model",
   "startup": "services",

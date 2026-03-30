@@ -29,6 +29,8 @@ Home Assistant local add-on that polls Ontec EnergyInsight and publishes Ontec u
 - `sensor.ontec_mtd_sewer_fixed_ex_vat`
 - `sensor.ontec_water_cost_per_unit` (unit is `<CURRENCY>/kL`)
 - `sensor.ontec_currency`
+- `sensor.ontec_water_last_1_min`, `sensor.ontec_water_last_15_min`, `sensor.ontec_water_last_60_min`
+- `binary_sensor.ontec_water_used_last_1_min`, `binary_sensor.ontec_water_used_last_15_min`, `binary_sensor.ontec_water_used_last_60_min`
 
 Plus existing usage/leak/bridge sensors.
 
@@ -51,6 +53,31 @@ Use these in **Settings → Dashboards → Energy → Water**:
 - `sensor.ontec_energy_water_flow_rate_l_min` — current flow rate in L/min
 - `sensor.ontec_energy_water_price_m3` — current blended price in selected currency per m³
 - `sensor.ontec_energy_water_total_cost` — monotonic total cost in selected currency (`total_increasing`)
+
+## Suggested dashboard graphs (addon entities only)
+Usage trend graph:
+```yaml
+type: history-graph
+title: Ontec Usage Trend
+hours_to_show: 24
+refresh_interval: 60
+entities:
+  - sensor.ontec_usage_today
+  - sensor.ontec_meter
+```
+
+Ontec MTD Water graph:
+```yaml
+type: statistics-graph
+title: Ontec MTD Water (L)
+chart_type: line
+period: hour
+days_to_show: 7
+stat_types:
+  - mean
+entities:
+  - sensor.ontec_meter
+```
 
 ## Endpoints
 - `/` — human-readable status + sensors + config help
