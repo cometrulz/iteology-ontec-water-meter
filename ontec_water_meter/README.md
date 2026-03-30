@@ -2,6 +2,8 @@
 
 Home Assistant local add-on that polls Ontec EnergyInsight and publishes Ontec usage + cost sensors via Supervisor Core API.
 
+**Keywords:** home-assistant, addon, ontec, water, utility, meter, billing, tariff, licensing, ingress
+
 ## What changed (Ontec-only costs)
 - Cost model is now inside the add-on config (no JHB-specific naming)
 - Currency is selectable (`currency`)

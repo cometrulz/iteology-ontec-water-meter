@@ -1,6 +1,6 @@
 {
   "name": "Iteology Ontec Water Meter",
-  "version": "0.1.7",
+  "version": "0.1.11",
   "slug": "iteology_ontec_water_meter",
   "description": "Poll Ontec EnergyInsight and publish Home Assistant sensor states + Ontec water cost model",
   "startup": "services",
@@ -13,6 +13,7 @@
   "ingress_port": 8099,
   "panel_icon": "mdi:water",
   "panel_title": "Ontec Water",
+  "ingress_panel": true,
   "webui": "http://[HOST]:[PORT:8099]",
   "ports": {
     "8099/tcp": 8099
@@ -25,7 +26,7 @@
     "base_url": "https://home.ontec.co.za/EnergyInsight",
     "username": "",
     "password": "",
-    "meter": "77584664",
+    "meter": "",
     "interval_seconds": 120,
     "timeout_seconds": 30,
     "verify_ssl": true,

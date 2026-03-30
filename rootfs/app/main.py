@@ -87,7 +87,7 @@ def _opt(name, env_name, default):
 BASE_URL = str(_opt("base_url", "ONTEC_BASE_URL", "https://home.ontec.co.za/EnergyInsight")).rstrip("/")
 USERNAME = str(_opt("username", "ONTEC_USERNAME", ""))
 PASSWORD = str(_opt("password", "ONTEC_PASSWORD", ""))
-METER = str(_opt("meter", "ONTEC_METER", "77584664"))
+METER = str(_opt("meter", "ONTEC_METER", ""))
 INTERVAL = _to_int(_opt("interval_seconds", "ONTEC_INTERVAL_SECONDS", 120), 120)
 TIMEOUT = _to_int(_opt("timeout_seconds", "ONTEC_TIMEOUT_SECONDS", 30), 30)
 VERIFY_SSL = _to_bool(_opt("verify_ssl", "ONTEC_VERIFY_SSL", True), True)
@@ -279,9 +279,29 @@ def save_window_history(rows):
         pass
 
 
+def read_core_uuid_raw():
+    candidates = ["/config/.storage/core.uuid", "/homeassistant/.storage/core.uuid"]
+    for p in candidates:
+        try:
+            if not os.path.exists(p):
+                continue
+            raw = open(p, "r", encoding="utf-8").read()
+            try:
+                j = json.loads(raw)
+                v = str((j.get("data") or {}).get("uuid") or j.get("uuid") or "").strip()
+                if v:
+                    return v
+            except Exception:
+                pass
+        except Exception:
+            pass
+    return ""
+
+
 def instance_fingerprint():
-    raw = f"{METER}|{BASE_URL}|iteology-ontec-water-meter"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+    core_uuid = read_core_uuid_raw()
+    base = core_uuid or f"fallback-{METER}-{BASE_URL}"
+    return hashlib.sha256(base.encode("utf-8")).hexdigest()
 
 
 def license_api_post(route, payload):
@@ -634,6 +654,7 @@ def poll_loop():
 
 
 @app.get("/sensors")
+@app.get("/water/sensors")
 def sensors_catalog():
     return jsonify({
         "ok": True,
@@ -643,6 +664,7 @@ def sensors_catalog():
 
 
 @app.get("/config-help")
+@app.get("/water/config-help")
 def config_help():
     return jsonify({
         "ok": True,
@@ -667,6 +689,7 @@ def config_help():
 
 
 @app.post("/license/start-trial")
+@app.post("/water/license/start-trial")
 def api_start_trial():
     try:
         key, email = load_shared_license_file()
@@ -680,6 +703,7 @@ def api_start_trial():
 
 
 @app.post("/license/create-order")
+@app.post("/water/license/create-order")
 def api_create_order():
     try:
         if not LICENSE_SERVER_URL:
@@ -697,6 +721,7 @@ def api_create_order():
 
 
 @app.post("/license/activate")
+@app.post("/water/license/activate")
 def api_activate_license():
     try:
         if not LICENSE_SERVER_URL:
@@ -721,6 +746,7 @@ def api_activate_license():
 
 
 @app.post("/license/release")
+@app.post("/water/license/release")
 def api_release_license():
     try:
         if not LICENSE_SERVER_URL:
@@ -742,31 +768,34 @@ def api_release_license():
 
 
 @app.post("/license/start-trial-ui")
+@app.post("/water/license/start-trial-ui")
 def ui_start_trial():
     key, email = load_shared_license_file()
     email = str(request.form.get("email") or email or "").strip()
     save_shared_license_file(key, email)
     refresh_license_state()
-    return redirect(request.referrer or "/")
+    return redirect(request.referrer or "..")
 
 
 @app.post("/license/create-order-ui")
+@app.post("/water/license/create-order-ui")
 def ui_create_order():
     try:
         key, email = load_shared_license_file()
         email = str(request.form.get("email") or email or "").strip()
         if not email:
-            return redirect(request.referrer or "/")
+            return redirect(request.referrer or "..")
         out = license_api_post("/api/paypal/create-order", {"email": email})
         save_shared_license_file(key, email)
         if out.get("approve_url"):
             return redirect(out.get("approve_url"))
     except Exception:
         pass
-    return redirect(request.referrer or "/")
+    return redirect(request.referrer or "..")
 
 
 @app.post("/license/activate-ui")
+@app.post("/water/license/activate-ui")
 def ui_activate_license():
     key0, email0 = load_shared_license_file()
     key = str(request.form.get("license_key") or key0 or "").strip().upper()
@@ -780,12 +809,18 @@ def ui_activate_license():
             if out.get("licensed"):
                 save_shared_license_file(key, email)
                 refresh_license_state()
-        except Exception:
-            pass
-    return redirect(request.referrer or "/")
+                state["last_error"] = None
+            else:
+                state["last_error"] = out.get("error") or "license_not_activated"
+        except Exception as e:
+            state["last_error"] = f"license_activate_error: {e}"
+    else:
+        state["last_error"] = "license_key_required"
+    return redirect(request.referrer or "..")
 
 
 @app.post("/license/release-ui")
+@app.post("/water/license/release-ui")
 def ui_release_license():
     key0, email0 = load_shared_license_file()
     key = str(request.form.get("license_key") or key0 or "").strip().upper()
@@ -799,10 +834,11 @@ def ui_release_license():
             refresh_license_state()
         except Exception:
             pass
-    return redirect(request.referrer or "/")
+    return redirect(request.referrer or "..")
 
 
 @app.get("/health")
+@app.get("/water/health")
 def health():
     return jsonify({
         "ok": True,
@@ -818,9 +854,19 @@ def health():
 
 
 @app.get("/")
+@app.get("/water")
 def home():
     l = state.get("license", {})
     lic = "Licensed" if l.get("licensed") else ("Trial" if l.get("trialActive") else f"Locked ({l.get('reason')})")
+    trial_days_left = "-"
+    if l.get("trialActive") and l.get("expiresAt"):
+        try:
+            exp = datetime.fromisoformat(str(l.get("expiresAt")).replace("Z", "+00:00"))
+            now = datetime.now(exp.tzinfo) if exp.tzinfo else datetime.now()
+            days = (exp - now).total_seconds() / 86400.0
+            trial_days_left = str(max(0, int(days) + (1 if days % 1 > 0 else 0)))
+        except Exception:
+            trial_days_left = "-"
     rows = "".join([f"<li><code>{e['entity_id']}</code> — {e['description']}</li>" for e in SENSOR_CATALOG])
     cfg = "".join([f"<li><code>{c['key']}</code> — {c['description']}</li>" for c in CONFIG_CATALOG])
     key, email = load_shared_license_file()
@@ -833,6 +879,7 @@ def home():
       <p><b>Currency:</b> {CURRENCY}</p>
       <p><b>License:</b> {lic}</p>
       <p><b>Trial policy:</b> 7-day trial, then annual license required.</p>
+      <p><b>Trial days left:</b> {trial_days_left}</p>
       <p><b>Last poll:</b> {state.get('last_poll')}</p>
       <p><b>Status:</b> {'OK' if state.get('ok') else 'ERROR'}</p>
       <p><b>Last error:</b> {state.get('last_error') or '-'}</p>
@@ -840,20 +887,20 @@ def home():
       <h3>License</h3>
       <p>This Ontec add-on has its own independent licensing UI and flow.</p>
       <p>License keys are cross-compatible across Iteology add-ons (e.g. Ontec and WhatsApp), but activation/release is handled here in this Ontec add-on.</p>
-      <form method='POST' action='/license/start-trial-ui' style='margin-bottom:8px'>
+      <form method='POST' action='./license/start-trial-ui' style='margin-bottom:8px'>
         <input name='email' placeholder='Email' value='{email or ""}' style='padding:6px;min-width:280px'/>
         <button type='submit'>Start/Refresh Trial</button>
       </form>
-      <form method='POST' action='/license/activate-ui' style='margin-bottom:8px'>
+      <form method='POST' action='./license/activate-ui' style='margin-bottom:8px'>
         <input name='email' placeholder='Email' value='{email or ""}' style='padding:6px;min-width:280px'/>
         <input name='license_key' placeholder='License key' value='{key or ""}' style='padding:6px;min-width:280px'/>
         <button type='submit'>Activate License</button>
       </form>
-      <form method='POST' action='/license/release-ui' style='margin-bottom:8px'>
+      <form method='POST' action='./license/release-ui' style='margin-bottom:8px'>
         <input name='license_key' placeholder='License key' value='{key or ""}' style='padding:6px;min-width:280px'/>
         <button type='submit'>Release License</button>
       </form>
-      <form method='POST' action='/license/create-order-ui'>
+      <form method='POST' action='./license/create-order-ui'>
         <input name='email' placeholder='Email' value='{email or ""}' style='padding:6px;min-width:280px'/>
         <button type='submit'>Buy Annual License</button>
       </form>
@@ -862,7 +909,7 @@ def home():
       <ul>{rows}</ul>
       <h3>Config inputs</h3>
       <ul>{cfg}</ul>
-      <p><a href='/sensors'>JSON sensor catalog</a> | <a href='/config-help'>JSON config help</a> | <a href='/health'>Health</a></p>
+      <p><a href='./sensors'>JSON sensor catalog</a> | <a href='./config-help'>JSON config help</a> | <a href='./health'>Health</a></p>
     </body></html>
     """
 
@@ -871,3 +918,7 @@ if __name__ == "__main__":
     t = threading.Thread(target=poll_loop, daemon=True)
     t.start()
     app.run(host="0.0.0.0", port=8099)
+
+
+
+
