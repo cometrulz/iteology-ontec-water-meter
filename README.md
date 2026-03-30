@@ -8,12 +8,13 @@ Home Assistant local add-on that polls Ontec EnergyInsight and publishes Ontec u
 - "Ontec MTD" renamed to **Ontec Meter** (`sensor.ontec_meter`)
 - Unit cost sensors use selected currency per unit (`<CURRENCY>/kL`)
 - Config help available in ingress (`/config-help`)
-- Licensing UI/API aligned with Iteology WhatsApp connector model
+- Licensing UI/API is fully built into this Ontec add-on (independent UI/process)
 
 ## Licensing model
 - 7-day trial supported (start/refresh from add-on UI/API)
 - After trial, annual license is required
-- Uses the same Iteology license backend and key pool as other Iteology add-ons (including WhatsApp)
+- Ontec licensing is independent in this add-on (its own UI/routes/process)
+- License keys are cross-compatible across your Iteology add-ons (Ontec/WhatsApp)
 - Ingress license actions:
   - Start/Refresh trial
   - Buy annual license (PayPal order flow)

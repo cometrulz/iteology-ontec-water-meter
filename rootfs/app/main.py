@@ -838,7 +838,8 @@ def home():
       <p><b>Last error:</b> {state.get('last_error') or '-'}</p>
 
       <h3>License</h3>
-      <p>Use the same purchased license pool used by other Iteology add-ons (including WhatsApp).</p>
+      <p>This Ontec add-on has its own independent licensing UI and flow.</p>
+      <p>License keys are cross-compatible across Iteology add-ons (e.g. Ontec and WhatsApp), but activation/release is handled here in this Ontec add-on.</p>
       <form method='POST' action='/license/start-trial-ui' style='margin-bottom:8px'>
         <input name='email' placeholder='Email' value='{email or ""}' style='padding:6px;min-width:280px'/>
         <button type='submit'>Start/Refresh Trial</button>
