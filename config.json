@@ -1,8 +1,8 @@
 {
   "name": "Iteology Ontec Water Meter",
-  "version": "0.1.0",
+  "version": "0.1.5",
   "slug": "iteology_ontec_water_meter",
-  "description": "Poll Ontec EnergyInsight and publish Home Assistant sensor states",
+  "description": "Poll Ontec EnergyInsight and publish Home Assistant sensor states + Ontec water cost model",
   "startup": "services",
   "boot": "auto",
   "init": false,
@@ -28,7 +28,26 @@
     "meter": "77584664",
     "interval_seconds": 120,
     "timeout_seconds": 30,
-    "verify_ssl": true
+    "verify_ssl": true,
+
+    "currency": "ZAR",
+    "water_step1_limit_kl": 6,
+    "water_step2_limit_kl": 10,
+    "water_step3_limit_kl": 15,
+    "water_step4_limit_kl": 30,
+    "water_step1_rate": 12.0,
+    "water_step2_rate": 20.0,
+    "water_step3_rate": 28.0,
+    "water_step4_rate": 35.0,
+    "water_step5_rate": 45.0,
+    "sewer_factor": 0.7,
+    "stand_size_m2": 1342,
+    "sewer_stand_rate_m2_ex_vat": 0.7865,
+    "vat_rate": 0.15,
+
+    "license_server_url": "https://walicense.webeology.app",
+    "license_email": "",
+    "license_key": ""
   },
   "schema": {
     "base_url": "str",
@@ -38,11 +57,25 @@
     "interval_seconds": "int(30,3600)",
     "timeout_seconds": "int(5,120)",
     "verify_ssl": "bool",
+
+    "currency": "str",
+    "water_step1_limit_kl": "float(0,100000)",
+    "water_step2_limit_kl": "float(0,100000)",
+    "water_step3_limit_kl": "float(0,100000)",
+    "water_step4_limit_kl": "float(0,100000)",
+    "water_step1_rate": "float(0,100000)",
+    "water_step2_rate": "float(0,100000)",
+    "water_step3_rate": "float(0,100000)",
+    "water_step4_rate": "float(0,100000)",
+    "water_step5_rate": "float(0,100000)",
+    "sewer_factor": "float(0,10)",
+    "stand_size_m2": "float(0,1000000)",
+    "sewer_stand_rate_m2_ex_vat": "float(0,100000)",
+    "vat_rate": "float(0,1)",
+
     "license_server_url": "str",
     "license_email": "str?",
     "license_key": "str?"
   },
   "url": "https://github.com/cometrulz/iteology-ontec-water-meter"
-}
-ntec-water-meter"
 }
